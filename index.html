@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Блокнот</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f6f3ec; color: #202c25; font: 1rem/1.5 system-ui, sans-serif; }
+    main { max-width: 68rem; padding: clamp(1rem, 4vw, 3rem); margin: auto; }
+    header, .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+    h1 { font: bold clamp(2.6rem, 7vw, 5rem)/1 Georgia, serif; margin: .25em 0 .65em; }
+    h2, h3 { margin: 0 0 .7rem; }
+    a { color: #18533c; }
+    .layout { display: grid; grid-template-columns: minmax(15rem, 1fr) minmax(0, 2fr); gap: 2rem; }
+    form, article { background: #fffdf8; border: 1px solid #cbc8bc; padding: 1.1rem; border-radius: .8rem; }
+    form { align-self: start; }
+    label { font-weight: 600; }
+    input, textarea, select, button { font: inherit; padding: .55rem .65rem; border: 1px solid #827e71; border-radius: .4rem; }
+    input, textarea, form select { width: 100%; margin: .25rem 0 .75rem; }
+    textarea { min-height: 7rem; resize: vertical; }
+    button { cursor: pointer; background: #23543e; color: white; }
+    article button { color: #73362c; background: transparent; }
+    .toolbar { margin-bottom: .9rem; }
+    #notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .8rem; }
+    article { overflow-wrap: anywhere; }
+    article p { white-space: pre-wrap; }
+    .category { color: #48634e; font-size: .85rem; }
+    #message { color: #822e24; }
+    @media (max-width: 44rem) { .layout { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header><h1>Блокнот</h1><a href="/docs">Проверить API в Swagger</a></header>
+    <div class="layout">
+      <form id="note-form">
+        <h2>Новая заметка</h2>
+        <label for="title">Заголовок</label>
+        <input id="title" name="title" required maxlength="80">
+        <label for="text">Текст</label>
+        <textarea id="text" name="text" maxlength="500"></textarea>
+        <label for="category">Категория</label>
+        <select id="category" name="category"><option>Личное</option><option>Учёба</option><option>Работа</option></select>
+        <button type="submit">Сохранить заметку</button>
+      </form>
+      <section aria-labelledby="list-title">
+        <div class="toolbar">
+          <h2 id="list-title">Заметки</h2>
+          <div><label for="filter">Фильтр</label>
+          <select id="filter"><option value="">Все категории</option><option>Личное</option><option>Учёба</option><option>Работа</option></select></div>
+        </div>
+        <p id="message" role="alert"></p>
+        <div id="notes" aria-live="polite"></div>
+      </section>
+    </div>
+  </main>
+  <script>
+    const form = document.querySelector('#note-form');
+    const filter = document.querySelector('#filter');
+    const notes = document.querySelector('#notes');
+    const message = document.querySelector('#message');
+    let latestLoad = 0;
+
+    function renderNote(note) {
+      const card = document.createElement('article');
+      const title = document.createElement('h3');
+      const category = document.createElement('span');
+      const text = document.createElement('p');
+      const remove = document.createElement('button');
+      title.textContent = note.title;
+      category.className = 'category';
+      category.textContent = note.category;
+      text.textContent = note.text;
+      remove.textContent = 'Удалить';
+      remove.setAttribute('aria-label', 'Удалить заметку «' + note.title + '»');
+      remove.addEventListener('click', async () => {
+        if (!confirm('Удалить заметку «' + note.title + '»?')) return;
+        message.textContent = '';
+        try {
+          const response = await fetch('/notes/' + note.id, {method: 'DELETE'});
+          if (!response.ok) throw new Error();
+          await loadNotes();
+        } catch {
+          message.textContent = 'Не удалось удалить заметку.';
+        }
+      });
+      card.append(title, category, text, remove);
+      return card;
+    }
+
+    async function loadNotes() {
+      const load = ++latestLoad;
+      try {
+        const query = new URLSearchParams();
+        if (filter.value) query.set('category', filter.value);
+        const response = await fetch('/notes?' + query);
+        if (!response.ok) throw new Error();
+        const items = await response.json();
+        if (load !== latestLoad) return;
+        notes.replaceChildren(...items.reverse().map(renderNote));
+        if (!items.length) notes.textContent = 'Заметок пока нет.';
+      } catch {
+        if (load === latestLoad) message.textContent = 'Не удалось загрузить заметки.';
+      }
+    }
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      message.textContent = '';
+      const data = Object.fromEntries(new FormData(form));
+      if (!data.title.trim()) {
+        message.textContent = 'Введите заголовок заметки.';
+        return;
+      }
+      const submit = form.querySelector('button');
+      submit.disabled = true;
+      try {
+        const response = await fetch('/notes', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(data)
+        });
+        if (!response.ok) throw new Error();
+        form.reset();
+        if (filter.value) filter.value = data.category;
+        await loadNotes();
+      } catch {
+        message.textContent = 'Не удалось сохранить заметку.';
+      } finally {
+        submit.disabled = false;
+      }
+    });
+    filter.addEventListener('change', () => {
+      message.textContent = '';
+      loadNotes();
+    });
+    loadNotes();
+  </script>
+</body>
+</html>
